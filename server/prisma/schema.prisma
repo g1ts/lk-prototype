@@ -1,0 +1,89 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+/// Этап обработки заявки (взгляд менеджера/компании).
+enum ProcessingStatus {
+  RECEIVED // Заявка принята
+  MATCHING // Подбор товаров поставщиков
+  AWAITING_CONFIRMATION // Предложение готово, ждёт подтверждения покупателем
+  INVOICE_ISSUED // Счёт выставлен
+  SHIPPING // Отгрузка
+  COMPLETED // Завершено
+}
+
+/// Статус оплаты — независим от обработки заявки.
+enum PaymentStatus {
+  UNPAID
+  PAID
+}
+
+/// Статус товарной позиции заявки.
+enum ItemStatus {
+  PENDING // Ожидает подбора
+  MATCHED // подобран товар поставщика
+}
+
+model Order {
+  id            String   @id // номер заявки, напр. "853933"
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  invoiceIssuedAt DateTime?
+
+  processingStatus ProcessingStatus @default(RECEIVED)
+  paymentStatus    PaymentStatus    @default(UNPAID)
+
+  // Реквизиты покупателя/плательщика
+  payerName    String
+  payerInn     String
+  payerKpp     String
+  payerAddress String
+  payerEmail   String
+
+  // Исполнитель
+  supplierName String @default("ООО Учебный поставщик")
+
+  items  OrderItem[]
+  events OrderEvent[]
+}
+
+model OrderItem {
+  id           Int         @id @default(autoincrement())
+  orderId      String
+  order        Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  position     Int // исходный номер позиции заявки
+
+  clientName String // как назвал покупатель
+  supplierName String? // что подобрал поставщик
+  supplierSku   String?
+
+  quantity Int
+  unit     String
+
+  unitPriceKopecks   Int?
+  lineTotalKopecks   Int?
+  shippingEta        String?
+
+  status ItemStatus @default(PENDING)
+
+  @@unique([orderId, position])
+}
+
+/// История переходов — для таймлайна и аудита.
+model OrderEvent {
+  id         Int         @id @default(autoincrement())
+  orderId    String
+  order      Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  at         DateTime    @default(now())
+  processingStatus ProcessingStatus?
+  paymentStatus    PaymentStatus?
+  note         String?
+  actor        String    @default("system") // system | buyer | admin
+
+  @@index([orderId, at])
+}
